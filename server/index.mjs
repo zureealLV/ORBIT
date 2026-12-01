@@ -60,6 +60,15 @@ const server = http.createServer(async (req, res) => {
     res.end(req.method === 'HEAD' ? undefined : bytes);
   } catch (error) { console.error(error.message); if (!res.headersSent) json(res, error.status ?? 502, {error:error.message}); else res.end(); }
 });
+// Fail loudly instead of dying with a bare EADDRINUSE stack: the launcher redirects output to a
+// log, so a silent exit here reads as "the app suddenly stopped working".
+server.on('error', error => {
+  if (error.code === 'EADDRINUSE') {
+    console.error(`Port ${port} is already in use by another program. Stop it, or set PORT=<free port> before starting.`);
+    process.exit(1);
+  }
+  throw error;
+});
 server.listen(port, lan ? '0.0.0.0' : '127.0.0.1', () => {
   console.log('\n  ORBIT - osu! Map Reader\n  http://127.0.0.1:' + port);
   for (const url of lanUrls) console.log('  LAN: ' + url);

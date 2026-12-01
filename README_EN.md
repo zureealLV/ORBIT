@@ -30,6 +30,8 @@ npm start
 
 Open <http://127.0.0.1:4173>. On Windows, double-click **启动 ORBIT.cmd**. It checks dependencies/build output and starts a hidden local server; logs and its PID are kept under `.cache/`. It reuses an already running ORBIT instance. No Windows service/startup task is installed.
 
+Want ORBIT to come up by itself after login? Run **设置开机自启.cmd**: it places one shortcut in your Startup folder that runs `Start-Orbit-Silent.vbs` — no console window, no browser popup, and no script-error dialog even when a step fails, plus it does nothing when ORBIT is already running. Status goes to `.cache/orbit-autostart.log`; remove it with **取消开机自启.cmd**.
+
 Development: `npm run dev`. Tests: `npm test`. Optional real-map geometry checks after an online download: `npx tsx scripts/validate-cache.ts`.
 
 ## Features

@@ -101,9 +101,19 @@ export function createOrbitHandler({fetcher=fetch, maxArchive=MAX_ARCHIVE, now=D
         checkRate(request,false);
         response=json({results:await createSearch(fetcher)(query)});
       }else{
-        const match=path.match(/^beatmaps\/([1-9]\d{0,7})\/(archive|progress)$/);
+        const match=path.match(/^beatmaps\/([1-9]\d{0,7})\/(archive|progress|source)$/);
         if(!match)return json({error:'无效的谱面请求'},400);
         if(match[2]==='progress')response=json({phase:'loading',detail:'云端正在定位并流式传输谱面…'});
+        else if(match[2]==='source'){
+          // Hand the browser the resolved mirror addresses so it can download directly instead of
+          // streaming 20+ MB through this worker (measured ~0.4 MB/s here vs ~7 MB/s direct).
+          // Addresses stay server-chosen; a client-supplied URL is never proxied.
+          const {setId,checksum}=await locate(match[1]);
+          response=json({id:Number(match[1]),setId,checksum,mirrors:[
+            {name:'Sayobot',url:`https://dl.sayobot.cn/beatmaps/download/${setId}`},
+            {name:'Nerinyan',url:`https://api.nerinyan.moe/d/${setId}`},
+          ]},200);
+        }
         else{
           checkRate(request,true);const {setId,checksum}=await locate(match[1]);let stream,source;const errors=[];
           for(const [name,address] of [['Sayobot',`https://dl.sayobot.cn/beatmaps/download/${setId}`],['Nerinyan',`https://api.nerinyan.moe/d/${setId}`]]){

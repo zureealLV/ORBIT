@@ -3,7 +3,7 @@ import { createSearch } from '../server/search.mjs';
 
 const MAX_METADATA = 2 * 1024 * 1024;
 const MAX_ARCHIVE = 128 * 1024 * 1024;
-const failure = (message, status = 502) => Object.assign(new Error(message), {status});
+const failure = (message, status = 424) => Object.assign(new Error(message), {status});
 const json = (value, status = 200) => Response.json(value, {status, headers:{
   'Cache-Control':'no-store', 'X-Content-Type-Options':'nosniff',
   ...(status === 429 ? {'Retry-After':'60'} : {}),
@@ -63,14 +63,18 @@ export function createOrbitHandler({fetcher=fetch, maxArchive=MAX_ARCHIVE, now=D
     const text=new TextDecoder().decode(bytes);let setId;
     try {({setId}=metadata(text,id));}
     catch(error){
-      // Preserve exact-byte binding for legacy maps; never guess their difficulty.
-      if(!/^\uFEFF?osu file format v\d+/m.test(text) || Number(text.match(/^BeatmapID\s*:\s*(\d+)/m)?.[1])>0)throw error;
+      // Two recoverable cases: a legacy file with no BeatmapID, and an empty body where the
+      // official endpoint no longer serves this difficulty (deleted/hidden set). Resolve both
+      // through mirror metadata, but only when it confirms this exact difficulty ID — never guess.
+      const legacy=/^\uFEFF?osu file format v\d+/m.test(text) && !(Number(text.match(/^BeatmapID\s*:\s*(\d+)/m)?.[1])>0);
+      const missing=text.trim().length===0;
+      if(!legacy && !missing)throw error;
       const payload=JSON.parse(new TextDecoder().decode(await boundedBytes(await get(`https://api.sayobot.cn/v2/beatmapinfo?K=${id}&T=1`),MAX_METADATA)));
-      if(payload.status!==0 || !validId(payload.data?.sid) || !payload.data?.bid_data?.some(row=>Number(row.bid)===Number(id)))throw failure('无法定位旧谱，请导入本地 .osz');
+      if(payload.status!==0 || !validId(payload.data?.sid) || !payload.data?.bid_data?.some(row=>Number(row.bid)===Number(id)))throw failure('官网未返回该难度的 .osu（可能已删除或隐藏），请改用谱面集 ID 或导入本地 .osz。',404);
       setId=Number(payload.data.sid);
     }
-    const digest=await crypto.subtle.digest('SHA-256',bytes);
-    const checksum=Array.from(new Uint8Array(digest),n=>n.toString(16).padStart(2,'0')).join('');
+    // An empty official body has no bytes to bind; leave the checksum blank rather than hashing nothing.
+    const checksum=bytes.length?Array.from(new Uint8Array(await crypto.subtle.digest('SHA-256',bytes)),n=>n.toString(16).padStart(2,'0')).join(''):'';
     const result={setId,checksum,until:now()+600000};metaCache.set(id,result);
     if(metaCache.size>128)metaCache.delete(metaCache.keys().next().value);
     return result;
@@ -116,7 +120,10 @@ export function createOrbitHandler({fetcher=fetch, maxArchive=MAX_ARCHIVE, now=D
       }
       if(request.method==='HEAD'){await response.body?.cancel();return new Response(null,{status:response.status,headers:response.headers});}
       return response;
-    }catch(error){return json({error:error.message || '云端请求失败，请导入本地 .osz'},error.status ?? 502);}
+    // Cloudflare replaces the body of a 5xx returned by a Pages Function with a plain
+    // "error code: 502", which hides every diagnosis from the user. Keep failures in 4xx so the
+    // real message reaches the browser.
+    }catch(error){return json({error:error.message || '云端请求失败，请导入本地 .osz'},error.status ?? 424);}
   };
 }
 

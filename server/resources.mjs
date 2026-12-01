@@ -32,12 +32,15 @@ export function createResources(cacheRoot) {
     const sourceText=osu.toString('utf8');let setId;
     try { ({setId}=metadata(sourceText,id)); }
     catch(error){
-      // Old ranked files can omit IDs entirely. Resolve the set externally,
-      // then bind the requested difficulty to official bytes with SHA-256.
-      if(!/^\uFEFF?osu file format v\d+/m.test(sourceText)||Number(sourceText.match(/^BeatmapID\s*:\s*(\d+)/m)?.[1])>0)throw error;
-      report('locating','旧谱缺少 ID，正在查询谱面集映射');
+      // Old ranked files can omit IDs entirely, and the official endpoint returns an empty body
+      // for a difficulty it no longer serves. Resolve both through mirror metadata, then bind the
+      // requested difficulty to official bytes with SHA-256 — never guess a set.
+      const legacy=/^\uFEFF?osu file format v\d+/m.test(sourceText)&&!(Number(sourceText.match(/^BeatmapID\s*:\s*(\d+)/m)?.[1])>0);
+      const missing=sourceText.trim().length===0;
+      if(!legacy&&!missing)throw error;
+      report('locating','查询谱面集映射');
       const info=JSON.parse((await boundedFetch(`https://api.sayobot.cn/v2/beatmapinfo?K=${id}&T=1`,2*1024*1024,15000)).toString('utf8'));
-      if(info.status!==0||!validId(info.data?.sid)||!info.data?.bid_data?.some(b=>Number(b.bid)===Number(id)))throw new Error('无法定位旧谱的谱面集，请导入本地 .osz。');
+      if(info.status!==0||!validId(info.data?.sid)||!info.data?.bid_data?.some(b=>Number(b.bid)===Number(id)))throw new Error('官网未返回该难度的 .osu（可能已删除或隐藏），请改用谱面集 ID 或导入本地 .osz。');
       setId=Number(info.data.sid);
     }
     const checksum=createHash('sha256').update(osu).digest('hex');

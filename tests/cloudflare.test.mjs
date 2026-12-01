@@ -54,9 +54,39 @@ test('cloud archives reject HTML mirrors and fall back without proxying user-con
 
 test('cloud archives reject mismatched official IDs and oversized initial responses', async () => {
   const wrong=createOrbitHandler({fetcher:async url=>url.startsWith('https://osu.ppy.sh/')?new Response(map.replace('738063','999')):fixtureFetch(url)});
-  assert.equal((await wrong(request('beatmaps/738063/archive'))).status,502);
+  assert.equal((await wrong(request('beatmaps/738063/archive'))).status,424);
   const large=createOrbitHandler({maxArchive:4,fetcher:fixtureFetch});
-  assert.equal((await large(request('beatmaps/738063/archive'))).status,502);
+  assert.equal((await large(request('beatmaps/738063/archive'))).status,424);
+});
+
+test('cloud failures stay in 4xx so Cloudflare does not replace the message with its own 502 page', async () => {
+  const handle=createOrbitHandler({fetcher:async()=>{throw new Error('upstream down')}});
+  const result=await handle(request('beatmaps/738063/archive'));
+  assert.ok(result.status>=400 && result.status<500,'expected a 4xx, got '+result.status);
+  assert.match((await result.json()).error,/upstream down/);
+});
+
+test('cloud rescues a difficulty whose official .osu is empty when mirror metadata confirms the ID', async () => {
+  const handle=createOrbitHandler({fetcher:async url=>{
+    if(url==='https://osu.ppy.sh/osu/738063')return new Response('');
+    return fixtureFetch(url);
+  }});
+  const result=await handle(request('beatmaps/738063/archive'));
+  assert.equal(result.status,200);
+  assert.equal(result.headers.get('X-Beatmap-Set'),'320118');
+  assert.equal(result.headers.get('X-Beatmap-Checksum'),'', 'no official bytes to bind');
+  assert.deepEqual(new Uint8Array(await result.arrayBuffer()),archive);
+});
+
+test('cloud refuses to guess a set when the mirror metadata does not confirm the difficulty ID', async () => {
+  const handle=createOrbitHandler({fetcher:async url=>{
+    if(url==='https://osu.ppy.sh/osu/738063')return new Response('');
+    if(url.startsWith('https://api.sayobot.cn/'))return Response.json({status:0,data:{sid:1230212,bid_data:[{bid:2557596,mode:0}]}});
+    throw new Error('Must not download: '+url);
+  }});
+  const result=await handle(request('beatmaps/738063/archive'));
+  assert.equal(result.status,404);
+  assert.match((await result.json()).error,/已删除或隐藏/);
 });
 
 test('stream size caps are enforced even without Content-Length and after headers were sent', async () => {

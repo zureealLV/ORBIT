@@ -10,6 +10,7 @@ import { clamp, difficulty, type Beatmap } from './engine/types';
 import { beatmapId } from './input';
 import type { CatalogEntry } from './archive.worker';
 import {Skin} from './skin/runtime';
+import {loadImportedSkin,saveImportedSkin} from './skin/store';
 import type {SkinArchive} from './skin/archive';
 import {defaultMods,modOn,modSpeed,effectiveStats} from './engine/mods';
 import {restoreMods,previewQuery} from './engine/preset';
@@ -111,7 +112,7 @@ async function applySkin(skin:Skin,preset:string,token:number){
   }
   selector.value=preset;
   $('skin-status').textContent=`${skin.config.name} · ${skin.config.author} / ${skin.sprites.size} 张贴图 · ${sounds.skinLoaded} 个音效`;
-  try{localStorage.setItem('orbit.skin.mode',preset==='builtin'?'builtin':'default');}catch{}
+  try{localStorage.setItem('orbit.skin.mode',preset);}catch{}
 }
 async function loadSkin(bytes:ArrayBuffer,preset:string,token:number){
   const payload:SkinArchive=await rpc('skin',{bytes},[bytes]);
@@ -127,7 +128,15 @@ async function selectSkin(preset:string){
   }
   $('skin-status').textContent='正在解包并解码皮肤…';
   try{
-    if(preset==='custom'&&customSkin){await applySkin(customSkin,'custom',token);return;}
+    if(preset==='custom'){
+      if(customSkin){await applySkin(customSkin,'custom',token);return;}
+      const stored=await loadImportedSkin().catch(()=>undefined);
+      if(!stored){
+        if(token===skinToken){$<HTMLSelectElement>('skin-select').value=activeSkinPreset;$('skin-status').textContent='还没有导入皮肤，点 ＋ 选择 .osk 文件。';}
+        return;
+      }
+      await loadSkin(stored.bytes,'custom',token);return;
+    }
     const res=await fetch(deployment.api('skins/default'));if(!res.ok)throw new Error('尚未安装默认皮肤，可点击 ＋ 导入 .osk。');
     await loadSkin(await res.arrayBuffer(),'default',token);
   }catch(error){if(token===skinToken){$<HTMLSelectElement>('skin-select').value=activeSkinPreset;$('skin-status').textContent=(error as Error).message;}}
@@ -136,7 +145,13 @@ async function importSkin(file:File){
   if(!/\.osk$/i.test(file.name)){toast('请选择 .osk 皮肤压缩包');return;}
   if(file.size>128*1048576){toast('皮肤包超过 128 MB 上限');return;}
   const token=++skinToken;$('skin-status').textContent='正在本地解析皮肤，不会上传…';
-  try{await loadSkin(await file.arrayBuffer(),'custom',token);}catch(error){if(token===skinToken){$<HTMLSelectElement>('skin-select').value=activeSkinPreset;$('skin-status').textContent=(error as Error).message;}}
+  try{
+    const bytes=await file.arrayBuffer();
+    // The worker takes ownership of the buffer, so keep a copy for IndexedDB before parsing.
+    const stored=bytes.slice(0);
+    await loadSkin(bytes,'custom',token);
+    if(token===skinToken)void saveImportedSkin(stored,file.name).catch(()=>{});
+  }catch(error){if(token===skinToken){$<HTMLSelectElement>('skin-select').value=activeSkinPreset;$('skin-status').textContent=(error as Error).message;}}
 }
 async function setArchive(bytes:ArrayBuffer,id=0,binding:Record<string,unknown>={}){
   const info=await rpc('open',{bytes,id,...binding},[bytes]);catalog=info.catalog;archiveId=id;

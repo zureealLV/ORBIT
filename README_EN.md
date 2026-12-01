@@ -44,7 +44,7 @@ Development: `npm run dev`. Tests: `npm test`. Optional real-map geometry checks
 - Compact dark workspace with keyboard-accessible Reading / Skin / Audio & Visual tabs, responsive settings placement and collapsible slider options. Blinds HP appears only while BL is active.
 - 0.5–2× practice speed plus stable/lazer MOD controls: 48 catalogued, 8 preview implementations, 21 approximate effects, 14 context-only and 5 explicitly unavailable. See [coverage matrix](docs/MODS.md).
 - Music-master clock, optional custom samples and original synthesized fallback hitsounds.
-- Local `.osk` gameplay skins: HD sprites, combo digits/colours, slider/cursor/spinner assets and optional skin hitsounds. Switch back to the original vector look at any time; see [skin coverage](docs/SKINS.md).
+- Local `.osk` gameplay skins: HD sprites, combo digits/colours, slider/cursor/spinner assets and optional skin hitsounds. Switch back to the original vector look at any time; see [skin coverage](docs/SKINS.md). A static deployment (like `/orbit/` on the blog) has no server-side default skin: the panel starts empty, and an imported `.osk` is kept in the browser's IndexedDB so it survives a refresh and is never uploaded.
 - Worker-side decompression/geometry; cached gradient slider textures, binary visibility lookup, unchanged paused-frame reuse.
 - Local disk archive cache bounded to 512 MB; compressed archives limited to 128 MB.
 

@@ -87,6 +87,7 @@ npx tsx scripts/install-local-skin.ts "/absolute/path/to/skin.osk"
 
 - 仅 osu!standard；不支持 Taiko / Catch / Mania、真实判定、成绩或回放。
 - 皮肤覆盖游玩素材子集，不包含完整客户端菜单/HUD/结算皮肤；不保证 stable/lazer 逐像素或听感一致。
+- 静态部署（如博客上的 `/orbit/`）没有服务端默认皮肤：面板初始为空，导入的 `.osk` 存在浏览器 IndexedDB 里，刷新后自动恢复，不上传。
 - 故事板暂不支持条件 `T` 触发器、`Sample` 音频、负时间片头；视频依赖浏览器编码支持，没有转码服务。
 - Auto、部分 MOD 与视觉效果为近似预览；无法实现的项明确禁用。见 [MOD 覆盖矩阵](docs/MODS.md)。
 - 服务器仅监听 `127.0.0.1`，复制的预览链接只在同机可用。**不要直接将当前服务器暴露到公网**；正式上线还需鉴权/限流、缓存策略、监控与合规评估。

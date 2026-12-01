@@ -89,17 +89,6 @@ test('cloud refuses to guess a set when the mirror metadata does not confirm the
   assert.match((await result.json()).error,/已删除或隐藏/);
 });
 
-test('cloud source endpoint hands out server-chosen mirror addresses only', async () => {
-  const handle=createOrbitHandler({fetcher:fixtureFetch});
-  const res=await handle(request('beatmaps/738063/source?url=https://evil.example/x.osz'));
-  assert.equal(res.status,200);
-  const body=await res.json();
-  assert.equal(body.setId,320118);
-  assert.match(body.checksum,/^[a-f0-9]{64}$/);
-  assert.deepEqual(body.mirrors.map(m=>m.name),['Sayobot','Nerinyan']);
-  assert.ok(body.mirrors.every(m=>/^https:\/\/(dl\.sayobot\.cn|api\.nerinyan\.moe)\//.test(m.url)));
-});
-
 test('stream size caps are enforced even without Content-Length and after headers were sent', async () => {
   const handle=createOrbitHandler({maxArchive:8,fetcher:async url=>{
     if(url.startsWith('https://dl.sayobot.cn/')){

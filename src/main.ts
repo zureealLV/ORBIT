@@ -187,72 +187,19 @@ async function selectDifficulty(entry:string){
   if(map.warnings.length)toast(map.warnings.join('；'));
   syncPlay();syncStats();drawDensity();
 }
-const ARCHIVE_LIMIT=128*1048576;
-type DirectArchive={bytes:ArrayBuffer;source:string;setId:number;checksum:string};
-// Remember what this browser proved it can do, so a blocked direct attempt is not repeated on every load.
-function directTrust():'ok'|'failed'|'unknown'{
-  try{const raw=localStorage.getItem('orbit.mirror.direct');if(!raw)return 'unknown';const saved=JSON.parse(raw) as {ok:boolean;at:number};return saved.ok?'ok':(Date.now()-saved.at<86400000?'failed':'unknown');}catch{return 'unknown';}
-}
-function rememberDirect(ok:boolean){try{localStorage.setItem('orbit.mirror.direct',JSON.stringify({ok,at:Date.now()}));}catch{}}
-// Direct download: the same mirror file measured ~7 MB/s in a browser against ~0.4 MB/s streamed
-// through the Cloudflare function. Any failure falls back to the proxied archive path below.
-async function downloadDirect(id:number,token:number):Promise<DirectArchive|undefined>{
-  if(directTrust()==='failed')return undefined;
-  let info:{setId:number;checksum:string;mirrors:{name:string;url:string}[]};
-  try{const res=await fetch(deployment.api(`beatmaps/${id}/source`));if(!res.ok)return undefined;info=await res.json() as typeof info;}catch{return undefined;}
-  if(!info||!Array.isArray(info.mirrors)||!info.mirrors.length)return undefined;
-  let networkFailure=false;
-  for(const mirror of info.mirrors){
-    if(token!==loadToken)return undefined;
-    const controller=new AbortController(),deadline=setTimeout(()=>controller.abort(),12000);
-    try{
-      status(`直连 ${mirror.name}…`,'loading');
-      const res=await fetch(mirror.url,{cache:'no-store',signal:controller.signal});
-      if(!res.ok||!res.body)throw new Error(`${mirror.name} HTTP ${res.status}`);
-      if(Number(res.headers.get('content-length'))>ARCHIVE_LIMIT)throw new Error('谱面包超过 128 MB 上限');
-      clearTimeout(deadline);
-      const reader=res.body.getReader(),chunks:Uint8Array[]=[];let size=0;
-      for(;;){
-        const {done,value}=await reader.read();if(done)break;
-        size+=value.length;
-        if(size>ARCHIVE_LIMIT){controller.abort();throw new Error('谱面包超过 128 MB 上限');}
-        chunks.push(value);
-        if(token===loadToken&&size>2097152)status(`直连 ${mirror.name} · ${(size/1048576).toFixed(1)} MB`,'loading');
-      }
-      const bytes=new Uint8Array(size);let offset=0;for(const chunk of chunks){bytes.set(chunk,offset);offset+=chunk.length;}
-      if(!(bytes[0]===0x50&&bytes[1]===0x4b&&bytes[2]===0x03&&bytes[3]===0x04))throw new Error('镜像返回内容不是谱面压缩包');
-      rememberDirect(true);
-      return {bytes:bytes.buffer as ArrayBuffer,source:mirror.name,setId:info.setId,checksum:info.checksum};
-    }catch(error){
-      // A network/CORS rejection means this browser cannot go direct at all; an HTTP error is the
-      // mirror's own problem and must not disable direct transfers for the next day.
-      if(!(error instanceof DOMException&&error.name==='AbortError')&&error instanceof TypeError)networkFailure=true;
-    }finally{clearTimeout(deadline);}
-  }
-  if(networkFailure)rememberDirect(false);
-  return undefined;
-}
 async function loadOnline(value:string){
   if(busy)return;search.hide();let id:number;try{id=beatmapId(value);}catch(error){status((error as Error).message,'error');$<HTMLInputElement>('beatmap-input').focus();return;}
   const token=++loadToken,start=performance.now();setBusy(true,'正在定位谱面…');status('正在连接谱面资源…','loading');$('load-detail').textContent='';
   const controller=new AbortController(),timeout=setTimeout(()=>controller.abort(),150000);
-  let poll:ReturnType<typeof setInterval>|undefined;
-  const startPoll=()=>{if(!deployment.pollProgress||poll)return;poll=setInterval(async()=>{try{const res=await fetch(deployment.api(`beatmaps/${id}/progress`));if(token!==loadToken)return;const info=await res.json();if(info.detail){$('busy-text').textContent=info.detail;status(info.detail,'loading');}}catch{}},700);};
+  const poll=deployment.pollProgress?setInterval(async()=>{try{const res=await fetch(deployment.api(`beatmaps/${id}/progress`));if(token!==loadToken)return;const info=await res.json();if(info.detail){$('busy-text').textContent=info.detail;status(info.detail,'loading');}}catch{}},700):undefined;
   try{
-    const direct=await downloadDirect(id,token);
-    let source:string,bytes:ArrayBuffer,checksum:string|undefined,setId:number|undefined;
-    if(direct){source=direct.source;bytes=direct.bytes;checksum=direct.checksum;setId=direct.setId;}
-    else{
-      startPoll();
-      const res=await fetch(deployment.api(`beatmaps/${id}/archive?media=full-v1`),{signal:controller.signal});if(!res.ok)throw new Error((await res.json()).error||`HTTP ${res.status}`);
-      source=res.headers.get('X-Resource-Source')??'online';bytes=await res.arrayBuffer();
-      checksum=res.headers.get('X-Beatmap-Checksum')??undefined;setId=Number(res.headers.get('X-Beatmap-Set'));
-    }
-    clearInterval(poll);$('busy-text').textContent='解包、解析滑条与音频…';await setArchive(bytes,id,{checksum,setId});
+    const res=await fetch(deployment.api(`beatmaps/${id}/archive?media=full-v1`),{signal:controller.signal});if(!res.ok)throw new Error((await res.json()).error||`HTTP ${res.status}`);
+    const source=res.headers.get('X-Resource-Source')??'online',bytes=await res.arrayBuffer();
+    clearInterval(poll);$('busy-text').textContent='解包、解析滑条与音频…';await setArchive(bytes,id,{checksum:res.headers.get('X-Beatmap-Checksum'),setId:Number(res.headers.get('X-Beatmap-Set'))});
     $('load-detail').textContent=`${source==='cache'?'CACHE':source.toUpperCase()} · ${((performance.now()-start)/1000).toFixed(1)}s`;
     $<HTMLInputElement>('beatmap-input').value=String(id);
   }catch(error){status((error as Error).name==='AbortError'?'加载超时，请重试或导入本地 .osz。':(error as Error).message,'error');}
-  finally{clearTimeout(timeout);if(poll)clearInterval(poll);setBusy(false);syncPlay();}
+  finally{clearTimeout(timeout);clearInterval(poll);setBusy(false);syncPlay();}
 }
 async function loadLocal(file:File){
   if(busy)return;if(!/\.osz$/i.test(file.name)){status('请选择 .osz 谱面包，单独 .osu 不包含音乐。','error');return;}
